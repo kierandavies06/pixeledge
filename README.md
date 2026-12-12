@@ -37,7 +37,7 @@ adb install -r edge-light-phone.apk
 adb -s <watch-address> install -r edge-light-watch.apk   # optional
 ```
 
-Open the app and grant, via the status pills at the top:
+On first launch the app walks you through setup: each permission below, then a starting look and a few basics. You can rerun it any time from Settings → About → Run setup again. The permissions it asks for:
 
 | Pill | What it does | Where |
 | --- | --- | --- |

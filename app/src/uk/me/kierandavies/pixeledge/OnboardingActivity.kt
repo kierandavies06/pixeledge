@@ -32,7 +32,7 @@ class OnboardingActivity : Activity() {
     // Coming back from a settings screen or a permission prompt: show the new status.
     override fun onResume() { super.onResume(); show() }
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) { Ring.register(this); show() }
-    override fun onBackPressed() { if (step > 0) { step--; show() } else super.onBackPressed() }
+    override fun onBackPressed() { if (step > 0) { step--; show() } else finishSetup() }   // leaving the first step counts as skipping, so it does not reappear
 
     private fun listenerOn() = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
 

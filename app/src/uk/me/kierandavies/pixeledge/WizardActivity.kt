@@ -3,9 +3,7 @@ package uk.me.kierandavies.pixeledge
 import android.app.Activity
 import android.app.TimePickerDialog
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.*
