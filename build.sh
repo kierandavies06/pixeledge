@@ -20,7 +20,7 @@ if [ -z "${COMMIT:-}" ] && git rev-parse HEAD >/dev/null 2>&1; then
   [ -n "$(git status --porcelain 2>/dev/null)" ] && COMMIT="$COMMIT-dirty"
   VERSION_CODE=${VERSION_CODE:-$(git rev-list --count HEAD)}
 fi
-COMMIT=${COMMIT:-dev}; VERSION=${VERSION:-1.0}; VERSION_CODE=${VERSION_CODE:-1}
+COMMIT=${COMMIT:-dev}; VERSION=${VERSION:-1.1.0}; VERSION_CODE=${VERSION_CODE:-1}
 BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M')
 cat > $OUT/gen/BuildInfo.kt <<KT
 package uk.me.kierandavies.pixeledge
