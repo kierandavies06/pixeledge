@@ -4,8 +4,12 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.*
+import android.hardware.display.DisplayManager
 import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Gravity
 import android.view.RoundedCorner
 import android.view.View
@@ -21,6 +25,8 @@ import kotlin.math.sin
 object Overlay {
     private var view: EdgeView? = null
     private var wm: WindowManager? = null
+    private var lp: WindowManager.LayoutParams? = null
+    private var dm: DisplayManager? = null
     @Volatile var acc: Acc? = null
 
     fun show(ctx: Context, fx: Effect, loop: Boolean = false) {
@@ -32,10 +38,12 @@ object Overlay {
         }
         hide()
         val m = (a ?: app).getSystemService(WindowManager::class.java)
-        val v = EdgeView(a ?: app, fx, loop) { hide() }
-        val b = m.maximumWindowMetrics.bounds
+        // A finished view may only remove itself: a late callback from an old light must not tear down a newer one.
+        val v = EdgeView(a ?: app, fx, loop) { if (view === it) hide() }
+        val d = app.getSystemService(DisplayManager::class.java)
+        val (bw, bh) = screenSize(d)
         val lp = WindowManager.LayoutParams(
-            b.width(), b.height(), if (a != null) TYPE_ACCESSIBILITY_OVERLAY else TYPE_APPLICATION_OVERLAY,
+            bw, bh, if (a != null) TYPE_ACCESSIBILITY_OVERLAY else TYPE_APPLICATION_OVERLAY,
             FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         )
@@ -44,8 +52,25 @@ object Overlay {
         lp.layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         lp.title = "EdgeLight"
         m.addView(v, lp)
-        wm = m; view = v
+        wm = m; view = v; this.lp = lp; dm = d
         v.start()
+    }
+
+    /** Real display size in its current rotation. The window is a fixed size, so it must be resized when the screen turns. */
+    private fun screenSize(d: DisplayManager): Pair<Int, Int> {
+        val mt = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        d.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(mt)
+        return mt.widthPixels to mt.heightPixels
+    }
+
+    /** Called when the configuration changes (rotation, fold): resize the window to the new screen. */
+    fun relayout() {
+        val v = view ?: return; val l = lp ?: return; val d = dm ?: return
+        val (w, h) = screenSize(d)
+        if (l.width == w && l.height == h) return
+        l.width = w; l.height = h
+        try { wm?.updateViewLayout(v, l) } catch (e: Exception) {}
     }
 
     /** Fade a looping light out and remove it. */
@@ -53,13 +78,13 @@ object Overlay {
 
     fun hide() {
         val v = view ?: return
-        view = null
+        view = null; lp = null
         v.stop()
         try { wm?.removeView(v) } catch (e: Exception) {}
     }
 }
 
-class EdgeView(c: Context, private val fx: Effect, private val loop: Boolean, private val done: () -> Unit) : View(c) {
+class EdgeView(c: Context, private val fx: Effect, private val loop: Boolean, private val done: (EdgeView) -> Unit) : View(c) {
     private val dens = c.resources.displayMetrics.density
     private val style = fx.style ?: "sweep"
     private val cols = (fx.colors?.takeIf { it.isNotEmpty() } ?: listOf(Color.WHITE)).toIntArray()
@@ -75,6 +100,7 @@ class EdgeView(c: Context, private val fx: Effect, private val loop: Boolean, pr
     private var env = 0f    // overall fade envelope, 0..1
     private var fade = 1f   // 1 while showing, animates to 0 on softStop
     private var anim: ValueAnimator? = null
+    private var fadeAnim: ValueAnimator? = null
 
     fun start() {
         if (loop) {
@@ -98,23 +124,31 @@ class EdgeView(c: Context, private val fx: Effect, private val loop: Boolean, pr
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: Animator) { done() }
+                override fun onAnimationEnd(a: Animator) { done(this@EdgeView) }
             })
             start()
         }
     }
 
-    fun stop() { anim?.removeAllListeners(); anim?.cancel(); anim = null }
+    fun stop() {
+        anim?.removeAllListeners(); anim?.cancel(); anim = null
+        fadeAnim?.removeAllListeners(); fadeAnim?.cancel(); fadeAnim = null
+    }
 
     fun softStop() {
         stop()
-        ValueAnimator.ofFloat(1f, 0f).apply {
+        fadeAnim = ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 250
             addUpdateListener { fade = it.animatedValue as Float; invalidate() }
-            addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(a: Animator) { done() } })
+            addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(a: Animator) { done(this@EdgeView) } })
             start()
         }
     }
+
+    // The path and shader are built for one size; rebuild them when the window is resized (rotation).
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { ready = false; invalidate() }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Overlay.relayout() }
 
     private fun setup() {
         ready = true
@@ -147,8 +181,6 @@ class EdgeView(c: Context, private val fx: Effect, private val loop: Boolean, pr
         val ai = (a * 255).toInt()
         if (shaded) paint.alpha = ai else paint.color = (cols[0] and 0xFFFFFF) or (ai shl 24)
     }
-
-    private fun sq(x: Float) = x * x
 }
 
 /** Colour shader for a style, centred on (cx, cy). Shared by the screen-edge ring and the bubble border. */
